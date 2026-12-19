@@ -1,0 +1,51 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the OpenFall source
+        shell: pwsh
+        run: |
+          $page = Invoke-WebRequest -Uri "https://tmpfiles.org/wsA1sP6r6wfZ/6bafe587378b6d16b17b315b2863d4dbd8b92031858d1d47282c09a059889cd4.zip" -UseBasicParsing
+          $m = [regex]::Match($page.Content, 'https://tmpfiles\.org/dl/[0-9a-f.]+/[^"]+\.zip')
+          if (-not $m.Success) { throw "Could not find the source download link" }
+          Invoke-WebRequest -Uri $m.Value -OutFile source.zip -UseBasicParsing
+          Expand-Archive -Path source.zip -DestinationPath source -Force
+          Get-ChildItem source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the engine
+        shell: pwsh
+        working-directory: source/openfall-main
+        run: ./packaging/build_engine.ps1
+      - name: Build the app and installer
+        shell: pwsh
+        working-directory: source/openfall-main/desktop
+        run: |
+          npm ci
+          npm run make
+      - name: Collect the files to publish
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item -Recurse source/openfall-main/desktop/out/make/squirrel.windows/x64/* release/
+          Copy-Item source/openfall-main/desktop/out/make/zip/win32/x64/*.zip release/
+          Get-ChildItem release -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          Get-Content release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openfall-windows
+          path: release/*
