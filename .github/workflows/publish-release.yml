@@ -1,0 +1,29 @@
+name: Publish installer to release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: openfall-windows
+          run-id: 50505782395
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
+      - name: List files
+        run: ls -la dist
+      - name: Upload installer to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXE=$(find dist -name OpenFallSetup.exe -type f | head -n 1)
+          echo "Found: $EXE"
+          gh release upload v0.3.0 "$EXE" --repo "${{ github.repository }}" --clobber
