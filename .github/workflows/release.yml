@@ -1,37 +1,37 @@
-name: Build Windows EXE
+name: Release
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - name: Fetch the OpenFall source
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          $page = Invoke-WebRequest -Uri "https://tmpfiles.org/wsA1sP6r6wfZ/6bafe587378b6d16b17b315b2863d4dbd8b92031858d1d47282c09a059889cd4.zip" -UseBasicParsing
-          $m = [regex]::Match($page.Content, 'https://tmpfiles\.org/dl/[0-9a-f.]+/[^"]+\.zip')
-          if (-not $m.Success) { throw "Could not find the source download link" }
-          Invoke-WebRequest -Uri $m.Value -OutFile source.zip -UseBasicParsing
-          Expand-Archive -Path source.zip -DestinationPath source -Force
-          Get-ChildItem source
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          if ("${{ github.ref_name }}" -ne "v$version") { throw "Tag ${{ github.ref_name }} does not match version $version" }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
       - name: Build the engine
         shell: pwsh
-        working-directory: source/openfall-main
         run: ./packaging/build_engine.ps1
       - name: Build the app and installer
-        shell: pwsh
-        working-directory: source/openfall-main/desktop
+        working-directory: desktop
         run: |
           npm ci
           npm run make
@@ -39,8 +39,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item -Recurse source/openfall-main/desktop/out/make/squirrel.windows/x64/* release/
-          Copy-Item source/openfall-main/desktop/out/make/zip/win32/x64/*.zip release/
+          Copy-Item desktop/out/make/squirrel.windows/x64/* release/
+          Copy-Item desktop/out/make/zip/win32/x64/*.zip release/
           Get-ChildItem release -File | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content -Encoding ascii release/SHA256SUMS.txt
@@ -49,3 +49,9 @@ jobs:
         with:
           name: openfall-windows
           path: release/*
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release/*
