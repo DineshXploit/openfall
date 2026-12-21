@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_url:
-        description: Direct URL of the source zip
+        description: URL of the tmpfiles upload page that holds the source zip
         required: true
 
 permissions:
@@ -17,7 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch and unpack source
         run: |
-          curl -L --fail -o /tmp/source.zip "${{ inputs.source_url }}"
+          curl -sL -A "Mozilla/5.0" "${{ inputs.source_url }}" -o /tmp/page.html
+          FILE_URL=$(grep -oE 'https://tmpfiles\.org/dl/[^"]+\.zip' /tmp/page.html | head -n 1)
+          echo "Download: $FILE_URL"
+          test -n "$FILE_URL"
+          curl -sL --fail -A "Mozilla/5.0" -o /tmp/source.zip "$FILE_URL"
           sha256sum /tmp/source.zip
           mkdir -p /tmp/src
           unzip -q /tmp/source.zip -d /tmp/src
@@ -27,6 +31,7 @@ jobs:
           # Workflow files are added by the GitHub app, not by GITHUB_TOKEN.
           rm -rf .github/workflows
           git checkout -- .github/workflows
+          git status --short | head -30
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
